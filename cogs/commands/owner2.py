@@ -48,7 +48,7 @@ class Global(commands.Cog):
                 try:
                     await guild.ban(user, reason=reason)
                     success.append(guild.name)
-                except:
+                except (discord.HTTPException, discord.Forbidden):
                     failure.append(guild.name)
             embed = discord.Embed(
                 title="Success",
@@ -124,7 +124,7 @@ class Global(commands.Cog):
                 try:
                     await guild.kick(user, reason=reason)
                     success.append(guild.name)
-                except:
+                except (discord.HTTPException, discord.Forbidden):
                     failure.append(guild.name)
             embed = discord.Embed(
                 title="Success",
@@ -204,7 +204,7 @@ class Global(commands.Cog):
                     try:
                         await member.edit(timed_out_until=discord.utils.utcnow() + time_delta, reason=reason)
                         success.append(guild.name)
-                    except:
+                    except (discord.HTTPException, discord.Forbidden):
                         failure.append(guild.name)
             embed = discord.Embed(
                 title="Success",
@@ -286,7 +286,7 @@ class Global(commands.Cog):
                     if member:
                         await member.edit(nick=name)
                         success.append(guild.name)
-                except:
+                except (discord.HTTPException, discord.Forbidden):
                     failure.append(guild.name)
             embed = discord.Embed(
                 title="Success",
@@ -365,7 +365,7 @@ class Global(commands.Cog):
                     if member:
                         await member.edit(nick=None)
                         success.append(guild.name)
-                except:
+                except (discord.HTTPException, discord.Forbidden):
                     failure.append(guild.name)
             embed = discord.Embed(
                 title="Success",
@@ -455,7 +455,7 @@ class Global(commands.Cog):
                     if member:
                         await member.edit(nick=name)
                         success.append(guild.name)
-                except:
+                except (discord.HTTPException, discord.Forbidden):
                     failure.append(guild.name)
 
             embed = discord.Embed(
@@ -573,7 +573,7 @@ class Global(commands.Cog):
             await member.edit(nick=nickname)
             self.local_frozen_nicks[guild_id][member.id] = nickname
             await ctx.send(f"Freezing {member.mention}'s nickname as '{nickname}'.")
-        except:
+        except (discord.HTTPException, discord.Forbidden):
             return await ctx.send(f"Could not change {member.mention}'s nickname due to insufficient permissions.")
 
         async def monitor_nickname():
