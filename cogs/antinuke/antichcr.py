@@ -3,26 +3,18 @@ import discord
 from discord.ext import commands
 import asyncio
 import datetime
-import pytz
+
+from cogs.antinuke._helpers import AuditRateLimiter
+
+audit_rate_limiter = AuditRateLimiter()
 
 class AntiChannelCreate(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.event_limits = {}
-        self.cooldowns = {}
 
-    def can_fetch_audit(self, guild_id, event_name, max_requests=6, interval=10, cooldown_duration=300):
-        now = datetime.datetime.now()
-        self.event_limits.setdefault(guild_id, {}).setdefault(event_name, []).append(now)
-
-        timestamps = self.event_limits[guild_id][event_name]
-        timestamps = [t for t in timestamps if (now - t).total_seconds() <= interval]
-        self.event_limits[guild_id][event_name] = timestamps
-
-        if len(timestamps) > max_requests:
-            self.cooldowns.setdefault(guild_id, {})[event_name] = now
-            return False
-        return True
+    async def can_fetch_audit(self, guild_id, event_name, max_requests=6, interval=10, cooldown_duration=300):
+        # Use the shared AuditRateLimiter instead of per-cog limits
+        return audit_rate_limiter.can_fetch(guild_id, event_name, max_requests, interval, cooldown_duration)
 
     async def fetch_audit_logs(self, guild, action, target_id, delay=1):
         if not guild.me.guild_permissions.ban_members:
@@ -30,12 +22,12 @@ class AntiChannelCreate(commands.Cog):
         try:
             async for entry in guild.audit_logs(action=action, limit=1):
                 if entry.target.id == target_id:
-                    now = datetime.datetime.now(pytz.utc)
+                    now = datetime.datetime.now(datetime.timezone.utc)
                     if (now - entry.created_at).total_seconds() * 1000 >= 3600000:
                         return None
                     await asyncio.sleep(delay)
                     return entry
-        except Exception:
+        except (discord.HTTPException, discord.Forbidden):
             pass
         return None
 
@@ -81,7 +73,7 @@ class AntiChannelCreate(commands.Cog):
             if not antinuke_status or not antinuke_status[0]:
                 return
 
-            if not self.can_fetch_audit(guild.id, "channel_create"):
+            if not await self.can_fetch_audit(guild.id, "channel_create"):
                 await self.move_role_below_bot(guild)
                 await asyncio.sleep(5)
 
