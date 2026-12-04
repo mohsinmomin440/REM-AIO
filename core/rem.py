@@ -38,6 +38,11 @@ class Rem(commands.AutoShardedBot):
         self._synced_app_commands = False
         self._shutting_down = False
         self.security = get_security_gate()
+        # Caches for prefixes and no-prefix users to avoid DB I/O on every message
+        self._prefixes: dict[int, str] = {}
+        self._np_users: set[int] = set()
+        # Cache for recently processed message edits to prevent duplicate invocation
+        self._processed_message_edits: set[int] = set()
         super().__init__(
             command_prefix=self.get_prefix,
             case_insensitive=True,
@@ -54,10 +59,29 @@ class Rem(commands.AutoShardedBot):
     async def setup_hook(self):
         await run_startup_migrations()
         await get_anti_db()
+        await self._load_prefixes_on_startup()
         self.session = aiohttp.ClientSession()
         self.add_check(self._global_security_check)
         self.tree.interaction_check = self._interaction_security_check
         await self.load_extensions()
+
+    async def _load_prefixes_on_startup(self) -> None:
+        """Load all prefixes and no-prefix users on startup to avoid per-message DB I/O."""
+        # Load prefixes
+        async with connect("prefix.db") as db:
+            async with db.execute("SELECT guild_id, prefix FROM prefixes") as cursor:
+                rows = await cursor.fetchall()
+                for guild_id, prefix in rows:
+                    self._prefixes[guild_id] = prefix
+
+        # Load no-prefix users
+        async with connect("np.db") as db:
+            async with db.execute("SELECT id FROM np") as cursor:
+                rows = await cursor.fetchall()
+                for row in rows:
+                    self._np_users.add(row[0])
+
+        log.info(f"Loaded {len(self._prefixes)} prefixes and {len(self._np_users)} no-prefix users on startup")
 
     async def _deny_access(self, ctx: Context, decision: AccessDecision) -> None:
         if self._shutting_down or self.is_closed():
@@ -193,9 +217,11 @@ class Rem(commands.AutoShardedBot):
 
         try:
             await super().close()
-        except AttributeError as exc:
-            if "_AutoShardedClient__queue" not in str(exc):
-                raise
+        except AttributeError:
+            # Log and ignore AttributeError during shutdown - this can happen
+            # with Discord.py internal attribute changes. The important thing
+            # is that the bot attempts cleanup rather than failing completely.
+            log.debug("AttributeError during Discord client shutdown (expected in some Discord.py versions)")
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -226,10 +252,11 @@ class Rem(commands.AutoShardedBot):
             return msg
 
     async def get_prefix(self, message: discord.Message):
-        no_prefix = await self.security.has_no_prefix(message.author.id)
+        # Use cached data instead of DB queries on every message
+        no_prefix = message.author.id in self._np_users
 
         if message.guild:
-            prefix = await self.security.get_prefix(message.guild.id)
+            prefix = self._prefixes.get(message.guild.id, PREFIX)
             if no_prefix:
                 return commands.when_mentioned_or(prefix, "")(self, message)
             return commands.when_mentioned_or(prefix)(self, message)
@@ -247,6 +274,14 @@ class Rem(commands.AutoShardedBot):
                 return
             if isinstance(ctx.channel, discord.Thread) and ctx.channel.type == discord.ChannelType.public_thread:
                 return
+            # Prevent duplicate invocation from message edit loops
+            message_id = after.id
+            if message_id in self._processed_message_edits:
+                return
+            self._processed_message_edits.add(message_id)
+            # Limit cache size to prevent memory growth
+            if len(self._processed_message_edits) > 10000:
+                self._processed_message_edits.clear()
             await self.invoke(ctx)
 
 
