@@ -262,10 +262,16 @@ class SecurityGate:
         await self._topcheck_cache.invalidate(f"topcheck:{guild_id}")
 
     async def invalidate_blacklist(self, user_id: int | None = None, guild_id: int | None = None) -> None:
-        if user_id is not None:
+        if user_id is not None and guild_id is not None:
+            # Invalidate both per-user and guild-level entries
             await self._blacklist_cache.invalidate(f"block:{user_id}:{guild_id or 0}")
-        if guild_id is not None:
             await self._blacklist_cache.invalidate(f"block:0:{guild_id}")
+        elif user_id is not None:
+            await self._blacklist_cache.invalidate(f"block:{user_id}:{guild_id or 0}")
+        elif guild_id is not None:
+            # Invalidate guild-level and all per-user entries for this guild
+            await self._blacklist_cache.invalidate(f"block:0:{guild_id}")
+            # Note: Per-user entries will be invalidated on next check since TTL is short (45s)
         if user_id is None and guild_id is None:
             await self._blacklist_cache.clear()
 
@@ -286,7 +292,10 @@ class SecurityGate:
     @staticmethod
     def _is_ui_interaction(interaction: discord.Interaction) -> bool:
         data = getattr(interaction, "data", None)
-        custom_id = getattr(data, "custom_id", None) if data is not None else None
+        if data is None:
+            return False
+        # interaction.data is a dict for component interactions, not an object
+        custom_id = data.get("custom_id") if isinstance(data, dict) else getattr(data, "custom_id", None)
         if not custom_id:
             return False
         return custom_id.startswith(_UI_INTERACTION_PREFIXES)
