@@ -313,6 +313,9 @@ class MusicControlView(View):
 
 
 
+# Global track histories - will be cleaned up on guild removal
+track_histories = {}
+
 class Music(commands.Cog):
     def __init__(self, client: Rem):
         self.client = client
@@ -324,6 +327,13 @@ class Music(commands.Cog):
     async def cog_load(self) -> None:
         asyncio.create_task(self.connect_nodes())
         asyncio.create_task(self.monitor_inactivity())
+
+    @commands.Cog.listener()
+    async def on_guild_remove(self, guild: discord.Guild):
+        """Clean up track history when bot leaves a guild to prevent memory leak."""
+        if guild.id in track_histories:
+            del track_histories[guild.id]
+            log.info(f"Cleaned up track history for guild {guild.id} on guild removal")
 
     def _env_bool(self, name: str, default: bool) -> bool:
         value = os.getenv(name)
