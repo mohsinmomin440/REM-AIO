@@ -201,7 +201,7 @@ class Blackjack(commands.Cog):
             )
             try:
                 await msg.delete()
-            except:
+            except (discord.HTTPException, discord.NotFound):
                 pass
             msg = await out_table(
                 title=result[0],

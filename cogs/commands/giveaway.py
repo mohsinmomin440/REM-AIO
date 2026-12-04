@@ -47,7 +47,7 @@ def WinnerConverter(winner):
     except ValueError:
         try:
            return int(winner[:-1])
-        except:
+        except (ValueError, IndexError):
             return -4
     return winner
 
@@ -210,7 +210,7 @@ class Giveaway(commands.Cog):
         message = await ctx.send(f"{emojis.GIVEAWAY} **GIVEAWAY** {emojis.GIVEAWAY}", view = embed_to_view(embed))
         try:
            await ctx.message.delete()
-        except:
+        except (discord.HTTPException, discord.NotFound, discord.Forbidden):
             pass
 
         await self.cursor.execute("INSERT INTO Giveaway(guild_id, host_id, start_time, ends_at, prize, winners, message_id, channel_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?)", (ctx.guild.id, ctx.author.id, datetime.datetime.now(), ends, prize, winners, message.id, ctx.channel.id))
