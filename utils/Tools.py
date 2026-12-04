@@ -154,7 +154,9 @@ async def deny(ctx, message: str):
 
 TIME_WINDOW = 10
 
-DEFAULT_LIMITS = {
+from types import MappingProxyType
+
+DEFAULT_LIMITS = MappingProxyType({
     "ban": 3,
     "kick": 3,
     "prune": 2,
@@ -170,7 +172,7 @@ DEFAULT_LIMITS = {
     "webhook": 4,
     "integration": 3,
     "mention_everyone": 3,
-}
+})
 
 
 class SecurityAccessDenied(commands.CheckFailure):
