@@ -463,7 +463,7 @@ class Voice(commands.Cog):
                                icon_url=ctx.author.avatar.url if ctx.author.avatar else ctx.author.default_avatar.url)
             embed2.set_thumbnail(url="https://cdn.discordapp.com/emojis/1279464563150032991.png")
             await ctx.reply(view = embed_to_view(embed2))
-        except:
+        except (discord.HTTPException, discord.Forbidden):
             embed3 = discord.Embed(title=f"{emojis.CROSSICON} Error",
 
                 description=f"Invalid Voice channel provided",
@@ -504,7 +504,7 @@ class Voice(commands.Cog):
                             voice_channel=channel,
                             reason=f"Pullall Command Executed by: {str(ctx.author)}")
                         count += 1
-                    except:
+                    except (discord.HTTPException, discord.Forbidden):
                         pass
         embed2 = discord.Embed(title=f"{emojis.TICK} Success",
                                description=f"Moved {count} members to {channel.mention}",
