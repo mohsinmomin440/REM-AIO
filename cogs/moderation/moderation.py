@@ -100,7 +100,7 @@ class Moderation(commands.Cog):
       return -1
     try:
       val = int(time[:-1])
-    except:
+    except (ValueError, IndexError):
       return -2
     return val * time_dict[unit]
 
@@ -794,7 +794,7 @@ class Moderation(commands.Cog):
                 name = i.name
                 await ctx.guild.delete_sticker(i)
             await ctx.reply(f"{emojis.TICK} Sucessfully deleted sticker named `{name}`")
-        except:
+        except (discord.HTTPException, discord.Forbidden):
             await ctx.reply("Failed to delete the sticker")
 
 
