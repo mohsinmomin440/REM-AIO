@@ -6,26 +6,20 @@ import datetime
 import logging
 from datetime import timedelta
 
+from cogs.antinuke._helpers import AuditRateLimiter
+
+audit_rate_limiter = AuditRateLimiter()
+
 log = logging.getLogger(__name__)
 
 
 class AntiEveryone(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.event_limits = {}
 
     async def can_message_delete(self, guild_id, event_name, max_requests=5, interval=10, cooldown_duration=300):
-        now = datetime.datetime.now()
-        self.event_limits.setdefault(guild_id, {}).setdefault(event_name, []).append(now)
-
-        timestamps = self.event_limits[guild_id][event_name]
-        timestamps = [t for t in timestamps if (now - t).total_seconds() <= interval]
-        self.event_limits[guild_id][event_name] = timestamps
-
-        if len(timestamps) > max_requests:
-            return False
-
-        return True
+        # Use the shared AuditRateLimiter instead of per-cog limits
+        return audit_rate_limiter.can_fetch(guild_id, event_name, max_requests, interval, cooldown_duration)
 
     @commands.Cog.listener()
     async def on_message(self, message):
@@ -63,7 +57,7 @@ class AntiEveryone(commands.Cog):
             try:
                 await self.timeout_user(message.author)
                 await self.delete_everyone_messages(message.channel)
-            except Exception:
+            except (discord.HTTPException, discord.Forbidden):
                 log.exception("Antinuke everyone handler failed for user %s", message.author.id)
 
     async def timeout_user(self, user):
