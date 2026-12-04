@@ -3,13 +3,14 @@ import discord
 from discord.ext import commands
 import asyncio
 import datetime
-import pytz
+
+from cogs.antinuke._helpers import AuditRateLimiter
+
+audit_rate_limiter = AuditRateLimiter()
 
 class AntiRoleCreate(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.event_limits = {}
-        self.cooldowns = {}
 
     async def is_blacklisted_guild(self, guild_id):
         async with connect('block.db') as block_db:
@@ -21,35 +22,20 @@ class AntiRoleCreate(commands.Cog):
             return None
         try:
             async for entry in guild.audit_logs(action=action, limit=1):
-                now = datetime.datetime.now(pytz.utc)
+                now = datetime.datetime.now(datetime.timezone.utc)
                 created_at = entry.created_at
                 difference = (now - created_at).total_seconds() * 1000
 
                 if difference >= 3600000:
                     return None
                 return entry
-        except Exception:
+        except (discord.HTTPException, discord.Forbidden):
             pass
         return None
 
-    def can_fetch_audit(self, guild_id, event_name, max_requests=5, interval=10, cooldown_duration=300):
-        now = datetime.datetime.now()
-        self.event_limits.setdefault(guild_id, {}).setdefault(event_name, []).append(now)
-
-        timestamps = self.event_limits[guild_id][event_name]
-        timestamps = [t for t in timestamps if (now - t).total_seconds() <= interval]
-        self.event_limits[guild_id][event_name] = timestamps
-
-        if guild_id in self.cooldowns and event_name in self.cooldowns[guild_id]:
-            if (now - self.cooldowns[guild_id][event_name]).total_seconds() < cooldown_duration:
-                return False
-            del self.cooldowns[guild_id][event_name]
-
-        if len(timestamps) > max_requests:
-            self.cooldowns.setdefault(guild_id, {})[event_name] = now
-            return False
-
-        return True
+    async def can_fetch_audit(self, guild_id, event_name, max_requests=5, interval=10, cooldown_duration=300):
+        # Use the shared AuditRateLimiter instead of per-cog limits
+        return audit_rate_limiter.can_fetch(guild_id, event_name, max_requests, interval, cooldown_duration)
 
     @commands.Cog.listener()
     async def on_guild_role_create(self, role):
@@ -63,7 +49,7 @@ class AntiRoleCreate(commands.Cog):
             if not antinuke_status or not antinuke_status[0]:
                 return
 
-        if not self.can_fetch_audit(guild.id, 'role_create'):
+        if not await self.can_fetch_audit(guild.id, 'role_create'):
             return
 
         log_entry = await self.fetch_audit_logs(guild, discord.AuditLogAction.role_create)
