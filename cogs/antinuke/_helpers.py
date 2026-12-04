@@ -5,7 +5,6 @@ import logging
 from typing import Any
 
 import discord
-import pytz
 
 from utils.database import connect
 
@@ -21,7 +20,7 @@ class AuditRateLimiter:
         self.cooldowns: dict[int, dict[str, datetime.datetime]] = {}
 
     def can_fetch(self, guild_id: int, event_name: str) -> bool:
-        now = datetime.datetime.now()
+        now = datetime.datetime.now(datetime.timezone.utc)
         self.event_limits.setdefault(guild_id, {}).setdefault(event_name, []).append(now)
 
         timestamps = self.event_limits[guild_id][event_name]
@@ -37,6 +36,26 @@ class AuditRateLimiter:
             self.cooldowns.setdefault(guild_id, {})[event_name] = now
             return False
         return True
+
+    async def cleanup_stale_entries(self) -> None:
+        """Remove guild entries older than 24 hours to prevent memory growth."""
+        now = datetime.datetime.now(datetime.timezone.utc)
+        for guild_id in list(self.event_limits.keys()):
+            for event_name in list(self.event_limits[guild_id].keys()):
+                timestamps = self.event_limits[guild_id][event_name]
+                self.event_limits[guild_id][event_name] = [
+                    t for t in timestamps
+                    if (now - t).total_seconds() <= 86400  # 24 hours
+                ]
+            if not self.event_limits[guild_id]:
+                del self.event_limits[guild_id]
+
+        for guild_id in list(self.cooldowns.keys()):
+            for event_name in list(self.cooldowns[guild_id].keys()):
+                if (now - self.cooldowns[guild_id][event_name]).total_seconds() > 86400:
+                    del self.cooldowns[guild_id][event_name]
+            if not self.cooldowns[guild_id]:
+                del self.cooldowns[guild_id]
 
 
 async def is_antinuke_enabled(guild_id: int) -> bool:
@@ -86,7 +105,7 @@ async def fetch_recent_audit_entry(
         async for entry in guild.audit_logs(action=action, limit=6):
             if target_id is not None and getattr(entry.target, "id", None) != target_id:
                 continue
-            now = datetime.datetime.now(pytz.utc)
+            now = datetime.datetime.now(datetime.timezone.utc)
             if (now - entry.created_at).total_seconds() > max_age_seconds:
                 continue
             return entry
